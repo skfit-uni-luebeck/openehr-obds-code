@@ -199,6 +199,59 @@ class ServerAvailabilityTest {
         assertTrue(ServerAvailability.allAvailable());
     }
 
+    @Test
+    void aBlankUrlIsTreatedAsNotConfigured() throws Exception {
+        AtomicInteger probes = new AtomicInteger();
+        ServerAvailability.register(ServerKind.FHIR_SERVER, "   ", () -> {
+            probes.incrementAndGet();
+            return NO_FAILURE;
+        });
+
+        ServerAvailability.awaitServers(CHECK_INTERVAL_MS, NO_WARNING_MS);
+
+        assertEquals(0, probes.get(), "a server with a blank URL must never be probed");
+        assertTrue(ServerAvailability.isFhirServerAvailable());
+        assertTrue(ServerAvailability.allAvailable());
+        assertEquals("not-configured", new ObjectMapper().readTree(ServerAvailability.statusJson())
+                .get("fhirServer").get("state").asText());
+    }
+
+    @Test
+    void markingAnUnconfiguredServerIsIgnored() throws Exception {
+        ServerAvailability.register(ServerKind.OPENEHR_SERVER, OPENEHR_URL, () -> NO_FAILURE);
+
+        ServerAvailability.markFhirTsUnavailable("connection error: reset");
+
+        assertTrue(ServerAvailability.isFhirTsAvailable());
+        assertTrue(ServerAvailability.allAvailable());
+        assertEquals("not-configured", new ObjectMapper().readTree(ServerAvailability.statusJson())
+                .get("fhirTerminologyServer").get("state").asText());
+    }
+
+    @Test
+    void onlyTheConfiguredFhirServerIsProbed() throws Exception {
+        AtomicInteger tsProbes = new AtomicInteger();
+        AtomicInteger serverProbes = new AtomicInteger();
+        ServerAvailability.register(ServerKind.OPENEHR_SERVER, OPENEHR_URL, () -> NO_FAILURE);
+        ServerAvailability.register(ServerKind.FHIR_TERMINOLOGY_SERVER, FHIR_TS_URL, () -> {
+            tsProbes.incrementAndGet();
+            return NO_FAILURE;
+        });
+        ServerAvailability.register(ServerKind.FHIR_SERVER, "", () -> {
+            serverProbes.incrementAndGet();
+            return NO_FAILURE;
+        });
+
+        assertTrue(ServerAvailability.checkAll());
+        ServerAvailability.awaitServers(LONG_CACHE_MS, NO_WARNING_MS);
+
+        assertEquals(1, tsProbes.get(), "the configured terminology server must be probed once");
+        assertEquals(0, serverProbes.get(), "an FHIR Server without a URL must never be probed");
+        JsonNode servers = new ObjectMapper().readTree(ServerAvailability.statusJson());
+        assertEquals("not-configured", servers.get("fhirServer").get("state").asText());
+        assertEquals("ok", servers.get("fhirTerminologyServer").get("state").asText());
+    }
+
     private static AtomicInteger registerAllThreeServers(ServerAvailability.Probe probe) {
         AtomicInteger probes = new AtomicInteger();
         ServerAvailability.Probe counting = () -> {

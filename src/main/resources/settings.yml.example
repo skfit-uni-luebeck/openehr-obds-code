@@ -1,9 +1,11 @@
 mode:
-fhirTsUrl:
-fhirServerUrl:
+# The two FHIR servers are optional: with an empty value the server is neither used nor
+# checked and can never block processing.
+fhirTsUrl:                # FHIR Terminology Server (CodeSystem/ConceptMap operations)
+fhirServerUrl:            # FHIR Server (data, used by the mapping scripts)
 fhirServerKeystore:
 fhirServerKeystorePassword:
-openEhrUrl:
+openEhrUrl:               # openEHR server (required)
 openEhrUser:
 openEhrPassword:
 cxxmdr:

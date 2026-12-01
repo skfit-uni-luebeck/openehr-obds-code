@@ -38,7 +38,7 @@ public final class FhirResolver {
      * Initializes the class by creating clients for clinical data and terminology.
      */
     public FhirResolver() {
-        if (Settings.getFhirTsUrl() != null) {
+        if (ServerAvailability.isConfigured(ServerAvailability.ServerKind.FHIR_TERMINOLOGY_SERVER)) {
             String topicName = (Settings.getKafka() != null && Settings.getKafka().getReadTopic() != null
                     && !"".equals(Settings.getKafka().getReadTopic())) ? Settings.getKafka().getReadTopic()
                             : "JVM-ETL Dev";

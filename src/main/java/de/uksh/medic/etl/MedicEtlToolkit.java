@@ -126,7 +126,7 @@ public final class MedicEtlToolkit {
         fr = new FhirResolver();
         fhirTsClient = FhirResolver.getTerminologyClient();
 
-        if (Settings.getFhirServerUrl() != null) {
+        if (ServerAvailability.isConfigured(ServerAvailability.ServerKind.FHIR_SERVER)) {
             FhirContext fcCtx = FhirContext.forR4();
             ApacheRestfulClientFactory factory = new ApacheRestfulClientFactory(fcCtx);
             factory.setConnectTimeout(FHIR_CONNECT_TIMEOUT_MS);

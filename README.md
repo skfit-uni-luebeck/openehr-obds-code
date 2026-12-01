@@ -17,11 +17,22 @@ There is also a compose file available.
 
 The toolkit uses exactly three servers and checks each of them separately:
 
-| Server | Settings key | Checked by |
-|---|---|---|
-| openEHR server | `openEhrUrl` | AQL query `SELECT e/ehr_id/value FROM EHR e LIMIT 1` |
-| FHIR Server (data) | `fhirServerUrl` | `GET {base}/metadata` |
-| FHIR Terminology Server | `fhirTsUrl` | `GET {base}/metadata` |
+| Server | Settings key | Required | Checked by |
+|---|---|---|---|
+| openEHR server | `openEhrUrl` | yes | AQL query `SELECT e/ehr_id/value FROM EHR e LIMIT 1` |
+| FHIR Server (data) | `fhirServerUrl` | no | `GET {base}/metadata` |
+| FHIR Terminology Server | `fhirTsUrl` | no | `GET {base}/metadata` |
+
+**Both FHIR servers are optional.** A server whose settings key is missing or whose value is
+empty is not configured: it is never probed, it can never pause processing, and `/health`
+reports it as `not-configured`. The startup log says so explicitly:
+
+```
+INFO  Availability checks: 1 openEHR server + 0 FHIR servers, checked when data arrives
+INFO    openEHR server             https://ehr.example.org/ehr/
+INFO    Not monitored (not configured, optional): FHIR Server (settings key fhirServerUrl)
+INFO    Not monitored (not configured, optional): FHIR Terminology Server (settings key fhirTsUrl)
+```
 
 A server counts as available when it answers with an HTTP 2xx response; a 4xx/5xx answer or a
 connection failure marks it unavailable. Every log message names the server and its URL, so the

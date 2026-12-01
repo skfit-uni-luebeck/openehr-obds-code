@@ -154,7 +154,10 @@ public final class ServerAvailability {
             this.kind = newKind;
             this.url = newUrl;
             this.probe = newProbe;
-            this.configured = newProbe != null;
+            // A server is only monitored if its URL is set in the settings and a client
+            // exists to probe it. Both FHIR servers are optional: an empty setting means
+            // the server is never probed and can never block processing.
+            this.configured = isConfiguredUrl(newUrl) && newProbe != null;
         }
     }
 
@@ -180,9 +183,9 @@ public final class ServerAvailability {
     }
 
     /**
-     * Register the servers to monitor. A server whose client is null is not
-     * configured and
-     * therefore never blocks processing.
+     * Register the servers to monitor. A server whose URL is not set in the settings or
+     * whose client is null is not configured and therefore never blocks processing. Both
+     * FHIR servers are optional, only the openEHR server is required.
      *
      * @param openEhrClient the openEHR REST client
      * @param fhirClient    the FHIR data server client (may be null)
@@ -190,18 +193,69 @@ public final class ServerAvailability {
      */
     public static void init(DefaultRestClient openEhrClient, IGenericClient fhirClient, IGenericClient fhirTsClient) {
         Map<ServerKind, MonitoredServer> registry = emptyRegistry();
-        String openEhrUrl = Settings.getOpenEhrUrl() == null ? null : Settings.getOpenEhrUrl().toString();
-        String fhirServerUrl = Settings.getFhirServerUrl() == null ? null : Settings.getFhirServerUrl().toString();
-        String fhirTsUrl = Settings.getFhirTsUrl() == null ? null : Settings.getFhirTsUrl().toString();
 
-        registry.put(ServerKind.OPENEHR_SERVER, new MonitoredServer(ServerKind.OPENEHR_SERVER, openEhrUrl,
+        registry.put(ServerKind.OPENEHR_SERVER, entry(ServerKind.OPENEHR_SERVER, urlOf(ServerKind.OPENEHR_SERVER),
                 openEhrClient == null ? null : () -> probeOpenEhr(openEhrClient)));
-        registry.put(ServerKind.FHIR_SERVER, new MonitoredServer(ServerKind.FHIR_SERVER, fhirServerUrl,
+        registry.put(ServerKind.FHIR_SERVER, entry(ServerKind.FHIR_SERVER, urlOf(ServerKind.FHIR_SERVER),
                 fhirClient == null ? null : () -> probeFhir(fhirClient)));
-        registry.put(ServerKind.FHIR_TERMINOLOGY_SERVER, new MonitoredServer(ServerKind.FHIR_TERMINOLOGY_SERVER,
-                fhirTsUrl, fhirTsClient == null ? null : () -> probeFhir(fhirTsClient)));
+        registry.put(ServerKind.FHIR_TERMINOLOGY_SERVER,
+                entry(ServerKind.FHIR_TERMINOLOGY_SERVER, urlOf(ServerKind.FHIR_TERMINOLOGY_SERVER),
+                        fhirTsClient == null ? null : () -> probeFhir(fhirTsClient)));
 
         servers = registry;
+    }
+
+    /**
+     * Return true if the URL of the given server is set in the settings. A server whose
+     * settings key is missing or empty is not configured: the two FHIR servers are
+     * optional and are then neither used nor checked.
+     *
+     * @param kind the server to inspect
+     * @return true if a non empty URL is configured for this server
+     */
+    public static boolean isConfigured(ServerKind kind) {
+        return isConfiguredUrl(urlOf(kind));
+    }
+
+    /**
+     * Create the registry entry of one server.
+     *
+     * @param kind  the server to register
+     * @param url   the configured URL of the server or null
+     * @param probe the probe to run, or null if no client was created
+     * @return the registry entry of the server
+     */
+    private static MonitoredServer entry(ServerKind kind, String url, Probe probe) {
+        if (isConfiguredUrl(url) && probe == null) {
+            Logger.warn("{} [{}] is configured but has no client: it cannot be checked and "
+                    + "will not block processing", kind.label(), url);
+        }
+        return new MonitoredServer(kind, url, probe);
+    }
+
+    /**
+     * Read the configured URL of a server from the settings. This is the single place
+     * that decides whether a server is set in the configuration.
+     *
+     * @param kind the server to inspect
+     * @return the configured URL as text, or null if the settings key is empty
+     */
+    private static String urlOf(ServerKind kind) {
+        if (kind == ServerKind.OPENEHR_SERVER) {
+            return Settings.getOpenEhrUrl() == null ? null : Settings.getOpenEhrUrl().toString();
+        }
+        if (kind == ServerKind.FHIR_SERVER) {
+            return Settings.getFhirServerUrl() == null ? null : Settings.getFhirServerUrl().toString();
+        }
+        return Settings.getFhirTsUrl() == null ? null : Settings.getFhirTsUrl().toString();
+    }
+
+    /**
+     * @param url the configured URL or null
+     * @return true if the URL is present and not only whitespace
+     */
+    private static boolean isConfiguredUrl(String url) {
+        return url != null && !url.isBlank();
     }
 
     /**
@@ -228,7 +282,7 @@ public final class ServerAvailability {
             if (server.configured) {
                 Logger.info("  {} {}", pad(server.kind.label()), server.url);
             } else {
-                Logger.info("  Not monitored (not configured): {} (settings key {})", server.kind.label(),
+                Logger.info("  Not monitored (not configured, optional): {} (settings key {})", server.kind.label(),
                         server.kind.settingsKey());
             }
         }
@@ -361,7 +415,7 @@ public final class ServerAvailability {
      */
     public static boolean isAvailable(ServerKind kind) {
         MonitoredServer server = servers.get(kind);
-        return server == null || server.available.get();
+        return server == null || !server.configured || server.available.get();
     }
 
     /**
